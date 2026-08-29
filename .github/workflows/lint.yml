@@ -1,0 +1,40 @@
+---
+name: Lint
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.x"
+
+      - name: Install validation tools
+        run: python -m pip install --upgrade ansible-core ansible-lint yamllint
+
+      - name: Run YAML lint
+        run: yamllint .
+
+      - name: Run Ansible lint
+        run: ansible-lint
+
+      - name: Run preflight syntax check
+        run: ansible-playbook -i inventory/example.ini --syntax-check playbooks/preflight.yml
+
+      - name: Run provisioning syntax check
+        run: ansible-playbook -i inventory/example.ini --syntax-check playbooks/site.yml
+
+      - name: Check diagnostic shell syntax
+        run: bash -n scripts/diagnose.sh

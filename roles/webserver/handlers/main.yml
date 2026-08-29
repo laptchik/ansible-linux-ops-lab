@@ -1,0 +1,5 @@
+---
+- name: Restart lab webserver
+  ansible.builtin.service:
+    name: "{{ lab_web_service }}"
+    state: restarted

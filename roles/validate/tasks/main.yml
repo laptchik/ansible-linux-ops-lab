@@ -1,0 +1,43 @@
+---
+- name: Gather installed package facts
+  ansible.builtin.package_facts:
+    manager: auto
+
+- name: Gather service facts
+  ansible.builtin.service_facts:
+
+- name: Verify lab webserver package is installed
+  ansible.builtin.assert:
+    that:
+      - lab_web_package in ansible_facts.packages
+    fail_msg: "Package {{ lab_web_package }} is not installed."
+
+- name: Verify lab webserver service is running
+  ansible.builtin.assert:
+    that:
+      - (lab_web_service + '.service') in ansible_facts.services
+      - ansible_facts.services[lab_web_service + '.service'].state == 'running'
+    fail_msg: "Service {{ lab_web_service }} is not running."
+
+- name: Validate lab HTTP endpoint
+  ansible.builtin.uri:
+    url: "http://127.0.0.1:{{ lab_web_port }}/"
+    method: GET
+    return_content: true
+    status_code: 200
+    timeout: 5
+  register: lab_http_check
+
+- name: Verify lab response content
+  ansible.builtin.assert:
+    that:
+      - "'ansible-linux-ops-lab' in lab_http_check.content"
+    fail_msg: Lab HTTP endpoint responded, but the expected marker was not present.
+
+- name: Report validation summary
+  ansible.builtin.debug:
+    msg:
+      package: "{{ lab_web_package }} installed"
+      service: "{{ lab_web_service }} running"
+      endpoint: "http://127.0.0.1:{{ lab_web_port }}/ returned HTTP {{ lab_http_check.status }}"
+      result: PASS

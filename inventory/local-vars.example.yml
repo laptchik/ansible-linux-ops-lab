@@ -1,0 +1,13 @@
+---
+# Copy to local-vars.yml for environment-specific overrides.
+# local-vars.yml is gitignored.
+#
+# Example public Internet checks:
+# dns_check_host: example.com
+# connectivity_check_url: https://example.com/
+#
+# For an internal lab, use only values you are comfortable keeping locally.
+# Never commit credentials or tokens.
+
+dns_check_host: example.com
+connectivity_check_url: https://example.com/

@@ -1,0 +1,18 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>ansible-linux-ops-lab</title>
+</head>
+<body>
+  <h1>ansible-linux-ops-lab</h1>
+  <p>Provisioning and validation completed successfully.</p>
+  <ul>
+    <li>Host: {{ inventory_hostname }}</li>
+    <li>Distribution: {{ ansible_facts.distribution }} {{ ansible_facts.distribution_version }}</li>
+    <li>Package manager: {{ ansible_facts.pkg_mgr }}</li>
+    <li>Service manager: {{ ansible_facts.service_mgr }}</li>
+  </ul>
+</body>
+</html>

@@ -1,0 +1,12 @@
+server {
+    listen {{ lab_web_port }};
+    listen [::]:{{ lab_web_port }};
+    server_name _;
+
+    root {{ lab_web_root }};
+    index index.html;
+
+    location / {
+        try_files $uri $uri/ =404;
+    }
+}

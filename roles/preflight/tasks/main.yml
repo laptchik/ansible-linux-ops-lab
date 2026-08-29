@@ -1,0 +1,139 @@
+---
+- name: Verify supported operating system family
+  ansible.builtin.assert:
+    that:
+      - ansible_facts.os_family in supported_os_families
+    fail_msg: >-
+      Unsupported OS family {{ ansible_facts.os_family }}.
+      Supported families: {{ supported_os_families | join(', ') }}.
+
+- name: Verify supported package manager
+  ansible.builtin.assert:
+    that:
+      - ansible_facts.pkg_mgr in supported_package_managers
+    fail_msg: >-
+      Unsupported package manager {{ ansible_facts.pkg_mgr }}.
+      Supported package managers: {{ supported_package_managers | join(', ') }}.
+
+- name: Verify systemd service manager
+  ansible.builtin.assert:
+    that:
+      - ansible_facts.service_mgr == 'systemd'
+    fail_msg: >-
+      This lab expects systemd, but Ansible detected {{ ansible_facts.service_mgr }}.
+
+- name: Locate root filesystem facts
+  ansible.builtin.set_fact:
+    lab_root_mount: >-
+      {{ ansible_facts.mounts | selectattr('mount', 'equalto', '/') | list | first | default({}) }}
+
+- name: Verify root filesystem facts are available
+  ansible.builtin.assert:
+    that:
+      - lab_root_mount | length > 0
+    fail_msg: Unable to determine free space for the root filesystem.
+
+- name: Verify minimum root filesystem free space
+  ansible.builtin.assert:
+    that:
+      - (lab_root_mount.size_available | int) >= ((minimum_free_space_mb | int) * 1024 * 1024)
+    fail_msg: >-
+      Root filesystem has less than {{ minimum_free_space_mb }} MiB free.
+
+- name: Record proxy environment presence without exposing values
+  ansible.builtin.set_fact:
+    lab_proxy_summary:
+      http_proxy: "{{ (ansible_env.http_proxy | default(ansible_env.HTTP_PROXY | default(''))) | length > 0 }}"
+      https_proxy: "{{ (ansible_env.https_proxy | default(ansible_env.HTTPS_PROXY | default(''))) | length > 0 }}"
+      no_proxy: "{{ (ansible_env.no_proxy | default(ansible_env.NO_PROXY | default(''))) | length > 0 }}"
+
+- name: Resolve optional DNS target
+  ansible.builtin.command:
+    argv:
+      - getent
+      - ahosts
+      - "{{ dns_check_host }}"
+  register: lab_dns_check
+  changed_when: false
+  when: dns_check_host | length > 0
+
+- name: Probe optional HTTP or HTTPS target
+  ansible.builtin.uri:
+    url: "{{ connectivity_check_url }}"
+    method: GET
+    follow_redirects: safe
+    return_content: false
+    status_code:
+      - 200
+      - 204
+      - 301
+      - 302
+      - 307
+      - 308
+      - 401
+      - 403
+    timeout: 10
+  register: lab_connectivity_check
+  when: connectivity_check_url | length > 0
+
+- name: Inspect APT repository state
+  ansible.builtin.command:
+    argv:
+      - apt-cache
+      - policy
+  register: lab_repo_check
+  changed_when: false
+  failed_when: false
+  when: ansible_facts.pkg_mgr == 'apt'
+
+- name: Inspect DNF repository state
+  ansible.builtin.command:
+    argv:
+      - dnf
+      - --cacheonly
+      - repolist
+      - --enabled
+  register: lab_repo_check
+  changed_when: false
+  failed_when: false
+  when: ansible_facts.pkg_mgr == 'dnf'
+
+- name: Inspect YUM repository state
+  ansible.builtin.command:
+    argv:
+      - yum
+      - -C
+      - repolist
+      - enabled
+  register: lab_repo_check
+  changed_when: false
+  failed_when: false
+  when: ansible_facts.pkg_mgr == 'yum'
+
+- name: Inspect Zypper repository state
+  ansible.builtin.command:
+    argv:
+      - zypper
+      - --non-interactive
+      - --no-refresh
+      - repos
+      - --uri
+  register: lab_repo_check
+  changed_when: false
+  failed_when: false
+  when: ansible_facts.pkg_mgr == 'zypper'
+
+- name: Report preflight summary
+  ansible.builtin.debug:
+    msg:
+      os: "{{ ansible_facts.distribution }} {{ ansible_facts.distribution_version }}"
+      os_family: "{{ ansible_facts.os_family }}"
+      package_manager: "{{ ansible_facts.pkg_mgr }}"
+      service_manager: "{{ ansible_facts.service_mgr }}"
+      architecture: "{{ ansible_facts.architecture }}"
+      memory_mb: "{{ ansible_facts.memtotal_mb }}"
+      root_free_mb: "{{ (lab_root_mount.size_available | int / 1024 / 1024) | round(0) | int }}"
+      proxy_variables_present: "{{ lab_proxy_summary }}"
+      dns_check_enabled: "{{ dns_check_host | length > 0 }}"
+      connectivity_check_enabled: "{{ connectivity_check_url | length > 0 }}"
+      repository_inspection_rc: "{{ lab_repo_check.rc | default('not-run') }}"

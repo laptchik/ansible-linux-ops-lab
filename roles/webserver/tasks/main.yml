@@ -1,0 +1,47 @@
+---
+- name: Install lab webserver package
+  ansible.builtin.package:
+    name: "{{ lab_web_package }}"
+    state: present
+
+- name: Create isolated lab web root
+  ansible.builtin.file:
+    path: "{{ lab_web_root }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Deploy lab landing page
+  ansible.builtin.template:
+    src: index.html.j2
+    dest: "{{ lab_web_root }}/index.html"
+    owner: root
+    group: root
+    mode: "0644"
+  notify: Restart lab webserver
+
+- name: Deploy isolated NGINX lab configuration
+  ansible.builtin.template:
+    src: nginx-lab.conf.j2
+    dest: "{{ lab_web_config }}"
+    owner: root
+    group: root
+    mode: "0644"
+  notify: Restart lab webserver
+
+- name: Validate NGINX configuration before restart
+  ansible.builtin.command:
+    argv:
+      - /usr/sbin/nginx
+      - -t
+  changed_when: false
+
+- name: Apply pending webserver restart
+  ansible.builtin.meta: flush_handlers
+
+- name: Ensure lab webserver is enabled and running
+  ansible.builtin.service:
+    name: "{{ lab_web_service }}"
+    state: started
+    enabled: true

@@ -1,0 +1,10 @@
+---
+- name: Provision and validate the Linux operations lab
+  hosts: lab
+  gather_facts: true
+  become: true
+
+  roles:
+    - role: preflight
+    - role: webserver
+    - role: validate

@@ -1,0 +1,23 @@
+---
+supported_os_families:
+  - Debian
+  - RedHat
+  - Suse
+
+supported_package_managers:
+  - apt
+  - dnf
+  - yum
+  - zypper
+
+# Optional read-only network checks. Keep empty to disable.
+dns_check_host: ""
+connectivity_check_url: ""
+
+minimum_free_space_mb: 256
+
+lab_web_package: nginx
+lab_web_service: nginx
+lab_web_port: 8080
+lab_web_root: /usr/share/nginx/html/ansible-linux-ops-lab
+lab_web_config: /etc/nginx/conf.d/ansible-linux-ops-lab.conf
