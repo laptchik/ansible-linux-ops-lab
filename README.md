@@ -140,7 +140,7 @@ It performs no package installation, configuration changes, or service restarts.
 
 ## Configuration
 
-Defaults live in `group_vars/all.yml`.
+Defaults live in `inventory/group_vars/all.yml`.
 
 | Variable | Default | Purpose |
 | --- | --- | --- |
@@ -160,12 +160,12 @@ Ansible Vault, or the secret-management mechanism appropriate for the environmen
 ```text
 .
 ├── ansible.cfg
-├── group_vars/
-│   └── all.yml
 ├── inventory/
 │   ├── .gitignore
 │   ├── example.ini
-│   └── local-vars.example.yml
+│   ├── local-vars.example.yml
+│   └── group_vars/
+│       └── all.yml
 ├── playbooks/
 │   ├── preflight.yml
 │   └── site.yml

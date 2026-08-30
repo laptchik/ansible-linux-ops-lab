@@ -81,9 +81,14 @@
     argv:
       - apt-cache
       - policy
-  register: preflight_repo_check
+  register: preflight_apt_repo_check
   changed_when: false
   failed_when: false
+  when: ansible_facts.pkg_mgr == 'apt'
+
+- name: Record APT repository inspection result
+  ansible.builtin.set_fact:
+    preflight_repo_check_rc: "{{ preflight_apt_repo_check.rc }}"
   when: ansible_facts.pkg_mgr == 'apt'
 
 - name: Inspect DNF repository state
@@ -93,9 +98,14 @@
       - --cacheonly
       - repolist
       - --enabled
-  register: preflight_repo_check
+  register: preflight_dnf_repo_check
   changed_when: false
   failed_when: false
+  when: ansible_facts.pkg_mgr == 'dnf'
+
+- name: Record DNF repository inspection result
+  ansible.builtin.set_fact:
+    preflight_repo_check_rc: "{{ preflight_dnf_repo_check.rc }}"
   when: ansible_facts.pkg_mgr == 'dnf'
 
 - name: Inspect YUM repository state
@@ -105,9 +115,14 @@
       - -C
       - repolist
       - enabled
-  register: preflight_repo_check
+  register: preflight_yum_repo_check
   changed_when: false
   failed_when: false
+  when: ansible_facts.pkg_mgr == 'yum'
+
+- name: Record YUM repository inspection result
+  ansible.builtin.set_fact:
+    preflight_repo_check_rc: "{{ preflight_yum_repo_check.rc }}"
   when: ansible_facts.pkg_mgr == 'yum'
 
 - name: Inspect Zypper repository state
@@ -118,9 +133,14 @@
       - --no-refresh
       - repos
       - --uri
-  register: preflight_repo_check
+  register: preflight_zypper_repo_check
   changed_when: false
   failed_when: false
+  when: ansible_facts.pkg_mgr == 'zypper'
+
+- name: Record Zypper repository inspection result
+  ansible.builtin.set_fact:
+    preflight_repo_check_rc: "{{ preflight_zypper_repo_check.rc }}"
   when: ansible_facts.pkg_mgr == 'zypper'
 
 - name: Report preflight summary
@@ -136,4 +156,4 @@
       proxy_variables_present: "{{ preflight_proxy_summary }}"
       dns_check_enabled: "{{ dns_check_host | length > 0 }}"
       connectivity_check_enabled: "{{ connectivity_check_url | length > 0 }}"
-      repository_inspection_rc: "{{ preflight_repo_check.rc | default('not-run') }}"
+      repository_inspection_rc: "{{ preflight_repo_check_rc | default('not-run') }}"
