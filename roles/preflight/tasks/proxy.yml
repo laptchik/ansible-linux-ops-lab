@@ -1,0 +1,201 @@
+---
+- name: Validate expected proxy policy types
+  ansible.builtin.assert:
+    that:
+      - proxy_expected_http_proxy is string
+      - proxy_expected_https_proxy is string
+      - proxy_required_no_proxy_entries is sequence
+      - proxy_required_no_proxy_entries is not string
+      - proxy_required_no_proxy_entries is not mapping
+      - proxy_injected_runtime_validation_enabled is boolean
+      - proxy_injected_environment is mapping
+    fail_msg: Proxy validation variables have invalid types.
+
+- name: Validate explicit proxy injection keys
+  ansible.builtin.assert:
+    that:
+      - >-
+        proxy_injected_environment.keys()
+        | difference(['http_proxy', 'https_proxy', 'no_proxy', 'HTTP_PROXY', 'HTTPS_PROXY', 'NO_PROXY'])
+        | length == 0
+    fail_msg: >-
+      proxy_injected_environment supports only HTTP(S) proxy and NO_PROXY variable names.
+  when: proxy_injected_runtime_validation_enabled
+
+- name: Capture naturally inherited proxy environment
+  ansible.builtin.set_fact:
+    preflight_natural_proxy_environment:
+      http_proxy: "{{ ansible_env.http_proxy | default('') }}"
+      https_proxy: "{{ ansible_env.https_proxy | default('') }}"
+      no_proxy: "{{ ansible_env.no_proxy | default('') }}"
+      HTTP_PROXY: "{{ ansible_env.HTTP_PROXY | default('') }}"
+      HTTPS_PROXY: "{{ ansible_env.HTTPS_PROXY | default('') }}"
+      NO_PROXY: "{{ ansible_env.NO_PROXY | default('') }}"
+  no_log: true
+
+- name: Normalize expected and naturally inherited proxy state
+  ansible.builtin.set_fact:
+    preflight_expected_no_proxy_entries: >-
+      {{ proxy_required_no_proxy_entries
+         | map('trim') | reject('equalto', '') | map('lower') | unique | list }}
+    preflight_natural_http_proxy: >-
+      {{ preflight_natural_proxy_environment.http_proxy
+         | default(preflight_natural_proxy_environment.HTTP_PROXY, true) }}
+    preflight_natural_https_proxy: >-
+      {{ preflight_natural_proxy_environment.https_proxy
+         | default(preflight_natural_proxy_environment.HTTPS_PROXY, true) }}
+    preflight_natural_no_proxy_lower_entries: >-
+      {{ preflight_natural_proxy_environment.no_proxy.split(',')
+         | map('trim') | reject('equalto', '') | map('lower') | unique | list }}
+    preflight_natural_no_proxy_upper_entries: >-
+      {{ preflight_natural_proxy_environment.NO_PROXY.split(',')
+         | map('trim') | reject('equalto', '') | map('lower') | unique | list }}
+  no_log: true
+
+- name: Select naturally inherited NO_PROXY entries
+  ansible.builtin.set_fact:
+    preflight_natural_no_proxy_entries: >-
+      {{ preflight_natural_no_proxy_lower_entries
+         if preflight_natural_no_proxy_lower_entries | length > 0
+         else preflight_natural_no_proxy_upper_entries }}
+  no_log: true
+
+- name: Record naturally inherited proxy validation
+  ansible.builtin.set_fact:
+    preflight_natural_proxy_summary:
+      http_proxy_present: "{{ preflight_natural_http_proxy | length > 0 }}"
+      https_proxy_present: "{{ preflight_natural_https_proxy | length > 0 }}"
+      no_proxy_present: "{{ preflight_natural_no_proxy_entries | length > 0 }}"
+      http_proxy_case_consistent: >-
+        {{ preflight_natural_proxy_environment.http_proxy | length == 0
+           or preflight_natural_proxy_environment.HTTP_PROXY | length == 0
+           or preflight_natural_proxy_environment.http_proxy
+              == preflight_natural_proxy_environment.HTTP_PROXY }}
+      https_proxy_case_consistent: >-
+        {{ preflight_natural_proxy_environment.https_proxy | length == 0
+           or preflight_natural_proxy_environment.HTTPS_PROXY | length == 0
+           or preflight_natural_proxy_environment.https_proxy
+              == preflight_natural_proxy_environment.HTTPS_PROXY }}
+      no_proxy_case_consistent: >-
+        {{ preflight_natural_no_proxy_lower_entries | length == 0
+           or preflight_natural_no_proxy_upper_entries | length == 0
+           or (preflight_natural_no_proxy_lower_entries
+               | difference(preflight_natural_no_proxy_upper_entries) | length == 0
+               and preflight_natural_no_proxy_upper_entries
+               | difference(preflight_natural_no_proxy_lower_entries) | length == 0) }}
+      expected_http_proxy_matches: >-
+        {{ proxy_expected_http_proxy | length == 0
+           or preflight_natural_http_proxy == proxy_expected_http_proxy }}
+      expected_https_proxy_matches: >-
+        {{ proxy_expected_https_proxy | length == 0
+           or preflight_natural_https_proxy == proxy_expected_https_proxy }}
+      required_no_proxy_entry_count: "{{ preflight_expected_no_proxy_entries | length }}"
+      missing_required_no_proxy_entry_count: >-
+        {{ preflight_expected_no_proxy_entries
+           | difference(preflight_natural_no_proxy_entries) | length }}
+      required_no_proxy_covered: >-
+        {{ preflight_expected_no_proxy_entries
+           | difference(preflight_natural_no_proxy_entries) | length == 0 }}
+
+- name: Capture explicitly injected proxy environment
+  ansible.builtin.command:
+    argv:
+      - "{{ ansible_facts.python.executable }}"
+      - -c
+      - >-
+        import json, os;
+        names = ('http_proxy', 'https_proxy', 'no_proxy', 'HTTP_PROXY', 'HTTPS_PROXY', 'NO_PROXY');
+        print(json.dumps({name: os.environ.get(name, '') for name in names}))
+  environment: "{{ proxy_injected_environment }}"
+  register: preflight_injected_proxy_command
+  changed_when: false
+  no_log: true
+  when: proxy_injected_runtime_validation_enabled
+
+- name: Decode explicitly injected proxy environment
+  ansible.builtin.set_fact:
+    preflight_injected_proxy_environment: "{{ preflight_injected_proxy_command.stdout | from_json }}"
+  no_log: true
+  when: proxy_injected_runtime_validation_enabled
+
+- name: Normalize explicitly injected proxy state
+  ansible.builtin.set_fact:
+    preflight_injected_http_proxy: >-
+      {{ preflight_injected_proxy_environment.http_proxy
+         | default(preflight_injected_proxy_environment.HTTP_PROXY, true) }}
+    preflight_injected_https_proxy: >-
+      {{ preflight_injected_proxy_environment.https_proxy
+         | default(preflight_injected_proxy_environment.HTTPS_PROXY, true) }}
+    preflight_injected_no_proxy_lower_entries: >-
+      {{ preflight_injected_proxy_environment.no_proxy.split(',')
+         | map('trim') | reject('equalto', '') | map('lower') | unique | list }}
+    preflight_injected_no_proxy_upper_entries: >-
+      {{ preflight_injected_proxy_environment.NO_PROXY.split(',')
+         | map('trim') | reject('equalto', '') | map('lower') | unique | list }}
+  no_log: true
+  when: proxy_injected_runtime_validation_enabled
+
+- name: Select explicitly injected NO_PROXY entries
+  ansible.builtin.set_fact:
+    preflight_injected_no_proxy_entries: >-
+      {{ preflight_injected_no_proxy_lower_entries
+         if preflight_injected_no_proxy_lower_entries | length > 0
+         else preflight_injected_no_proxy_upper_entries }}
+  no_log: true
+  when: proxy_injected_runtime_validation_enabled
+
+- name: Record explicitly injected proxy validation
+  ansible.builtin.set_fact:
+    preflight_injected_proxy_summary:
+      enabled: true
+      injected_variable_names: "{{ proxy_injected_environment.keys() | sort | list }}"
+      http_proxy_present: "{{ preflight_injected_http_proxy | length > 0 }}"
+      https_proxy_present: "{{ preflight_injected_https_proxy | length > 0 }}"
+      no_proxy_present: "{{ preflight_injected_no_proxy_entries | length > 0 }}"
+      http_proxy_case_consistent: >-
+        {{ preflight_injected_proxy_environment.http_proxy | length == 0
+           or preflight_injected_proxy_environment.HTTP_PROXY | length == 0
+           or preflight_injected_proxy_environment.http_proxy
+              == preflight_injected_proxy_environment.HTTP_PROXY }}
+      https_proxy_case_consistent: >-
+        {{ preflight_injected_proxy_environment.https_proxy | length == 0
+           or preflight_injected_proxy_environment.HTTPS_PROXY | length == 0
+           or preflight_injected_proxy_environment.https_proxy
+              == preflight_injected_proxy_environment.HTTPS_PROXY }}
+      no_proxy_case_consistent: >-
+        {{ preflight_injected_no_proxy_lower_entries | length == 0
+           or preflight_injected_no_proxy_upper_entries | length == 0
+           or (preflight_injected_no_proxy_lower_entries
+               | difference(preflight_injected_no_proxy_upper_entries) | length == 0
+               and preflight_injected_no_proxy_upper_entries
+               | difference(preflight_injected_no_proxy_lower_entries) | length == 0) }}
+      expected_http_proxy_matches: >-
+        {{ proxy_expected_http_proxy | length == 0
+           or preflight_injected_http_proxy == proxy_expected_http_proxy }}
+      expected_https_proxy_matches: >-
+        {{ proxy_expected_https_proxy | length == 0
+           or preflight_injected_https_proxy == proxy_expected_https_proxy }}
+      missing_required_no_proxy_entry_count: >-
+        {{ preflight_expected_no_proxy_entries
+           | difference(preflight_injected_no_proxy_entries) | length }}
+      required_no_proxy_covered: >-
+        {{ preflight_expected_no_proxy_entries
+           | difference(preflight_injected_no_proxy_entries) | length == 0 }}
+  when: proxy_injected_runtime_validation_enabled
+
+- name: Record disabled explicit proxy validation
+  ansible.builtin.set_fact:
+    preflight_injected_proxy_summary:
+      enabled: false
+      injected_variable_names: []
+  when: not proxy_injected_runtime_validation_enabled
+
+- name: Record separated proxy validation views
+  ansible.builtin.set_fact:
+    preflight_proxy_summary:
+      expected_policy:
+        http_proxy_configured: "{{ proxy_expected_http_proxy | length > 0 }}"
+        https_proxy_configured: "{{ proxy_expected_https_proxy | length > 0 }}"
+        required_no_proxy_entry_count: "{{ preflight_expected_no_proxy_entries | length }}"
+      naturally_inherited_runtime: "{{ preflight_natural_proxy_summary }}"
+      explicitly_injected_runtime: "{{ preflight_injected_proxy_summary }}"

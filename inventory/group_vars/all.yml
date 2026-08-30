@@ -16,6 +16,16 @@ connectivity_check_url: ""
 
 minimum_free_space_mb: 256
 
+# Read-only expected proxy policy. Keep real values in inventory/local-vars.yml.
+# Expected values are compared with runtime state; they are never injected implicitly.
+proxy_expected_http_proxy: ""
+proxy_expected_https_proxy: ""
+proxy_required_no_proxy_entries: []
+
+# Opt-in, task-scoped runtime comparison. This mapping is independent of expected policy.
+proxy_injected_runtime_validation_enabled: false
+proxy_injected_environment: {}
+
 lab_web_package: nginx
 lab_web_service: nginx
 lab_web_port: 8080

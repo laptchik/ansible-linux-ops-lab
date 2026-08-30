@@ -17,6 +17,8 @@ code, private endpoints, credentials, internal hostnames, and proprietary docume
 - Read-only Linux preflight checks before provisioning.
 - Debian/Ubuntu, RHEL-family, and SUSE-family package-manager awareness.
 - Optional DNS and HTTP(S) reachability checks against a target you choose.
+- Read-only proxy validation across expected policy, stored configuration, naturally inherited
+  remote environment, and an optional task-scoped injected environment.
 - Generic package installation through Ansible's package abstraction.
 - systemd service configuration and validation.
 - Idempotent file/template management and handlers.
@@ -60,7 +62,9 @@ provisioning and validates the result after changes are applied.
 lab service. Run it only on a VM where that change is acceptable.
 
 Real inventories and local override files are gitignored. Review diagnostic output before sharing
-it: repository configuration and `NO_PROXY` values can reveal internal hostnames.
+it: repository configuration and `NO_PROXY` values can reveal internal hostnames. Proxy URI
+userinfo and recognized proxy password/token assignments are redacted before the diagnostic script
+prints them. The Ansible preflight does not print proxy values at all.
 
 ## Requirements
 
@@ -99,7 +103,8 @@ $EDITOR inventory/local-vars.yml
 ansible-playbook playbooks/preflight.yml -e @inventory/local-vars.yml
 ```
 
-The `-e` option is optional. Without `inventory/local-vars.yml`, DNS and URL checks are disabled by default.
+The `-e` option is optional. Without `inventory/local-vars.yml`, DNS and URL checks are disabled and
+expected proxy policy is empty by default.
 
 ### 2. Provision the lab service
 
@@ -133,10 +138,48 @@ Optional environment variables:
 - `DNS_CHECK_HOST` - hostname to resolve.
 - `CHECK_URL` - URL to probe with `curl`, when available.
 - `TARGET_SERVICE` - systemd unit to inspect and show recent journal entries for.
+- `PROXY_REQUIRED_NO_PROXY` - comma-separated entries that the effective process `NO_PROXY` must cover.
 
-The script reports OS details, addresses/routes, DNS, proxy presence, repository configuration,
+The script reports OS details, addresses/routes, DNS, proxy environment values with credential
+redaction, upper/lower-case consistency, required `NO_PROXY` coverage, repository configuration,
 package-manager state, systemd health, failed units, listening TCP ports, and optional service data.
-It performs no package installation, configuration changes, or service restarts.
+It reads proxy-related lines, when readable, from `/etc/environment`, `/etc/sysconfig/proxy`, system
+and user shell profiles, APT configuration, DNF/YUM configuration, and Zypper configuration. Missing
+distribution-specific files are skipped. It performs no package installation, configuration changes,
+or service restarts.
+
+## Proxy validation model
+
+Proxy validation deliberately keeps four views separate:
+
+1. Expected policy comes from `proxy_expected_http_proxy`, `proxy_expected_https_proxy`, and
+   `proxy_required_no_proxy_entries`.
+2. Stored host configuration is inspected only by `scripts/diagnose.sh`.
+3. Naturally inherited remote environment comes from the environment gathered by Ansible facts.
+4. Explicitly injected runtime is captured by a separate task only when
+   `proxy_injected_runtime_validation_enabled` is `true`.
+
+Expected policy is comparison input, not an environment source. Enabling the injected check still
+requires a separate `proxy_injected_environment` mapping. Injection is scoped to the capture task
+and does not modify the host or subsequent tasks.
+
+Expected HTTP(S) proxy values use exact string comparison. `NO_PROXY` is different: each required
+list entry is trimmed, converted to lowercase, deduplicated, and checked for exact membership in the
+comma-separated runtime entries. Ordering and surrounding whitespace do not matter. This bounded
+check does not infer suffix, wildcard, port, IP-range, or CIDR equivalence. If both lower- and
+upper-case variables exist, the lower-case value is used for coverage/comparison and consistency is
+reported separately.
+
+Keep real expected and injected values in the gitignored `inventory/local-vars.yml`. The public
+example uses only `example.test` documentation values. A task-scoped comparison can be enabled with:
+
+```yaml
+proxy_injected_runtime_validation_enabled: true
+proxy_injected_environment:
+  http_proxy: http://proxy.example.test:8080
+  https_proxy: http://proxy.example.test:8080
+  no_proxy: localhost,127.0.0.1,.example.test
+```
 
 ## Configuration
 
@@ -147,6 +190,11 @@ Defaults live in `inventory/group_vars/all.yml`.
 | `dns_check_host` | empty | Optional DNS target |
 | `connectivity_check_url` | empty | Optional HTTP(S) reachability target |
 | `minimum_free_space_mb` | `256` | Required free space on `/` |
+| `proxy_expected_http_proxy` | empty | Expected HTTP proxy; comparison only |
+| `proxy_expected_https_proxy` | empty | Expected HTTPS proxy; comparison only |
+| `proxy_required_no_proxy_entries` | `[]` | Required exact `NO_PROXY` entries |
+| `proxy_injected_runtime_validation_enabled` | `false` | Run the separate injected-runtime capture |
+| `proxy_injected_environment` | `{}` | Task-scoped injected proxy mapping |
 | `lab_web_port` | `8080` | Demo NGINX listener |
 | `lab_web_root` | `/usr/share/nginx/html/ansible-linux-ops-lab` | Demo document root |
 | `lab_web_package` | `nginx` | Package installed by the demo |
@@ -180,6 +228,9 @@ Ansible Vault, or the secret-management mechanism appropriate for the environmen
 │       └── templates/
 │           ├── index.html.j2
 │           └── nginx-lab.conf.j2
+├── tests/
+│   ├── proxy-runtime.yml
+│   └── proxy-validation.sh
 └── scripts/
     └── diagnose.sh
 ```
@@ -194,6 +245,8 @@ ansible-lint
 ansible-playbook --syntax-check playbooks/preflight.yml
 ansible-playbook --syntax-check playbooks/site.yml
 bash -n scripts/diagnose.sh
+bash tests/proxy-validation.sh
+ansible-playbook -i localhost, tests/proxy-runtime.yml
 ```
 
 Runtime provisioning is deliberately not faked in CI. The useful runtime test is a disposable

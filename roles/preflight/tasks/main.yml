@@ -40,12 +40,8 @@
     fail_msg: >-
       Root filesystem has less than {{ minimum_free_space_mb }} MiB free.
 
-- name: Record proxy environment presence without exposing values
-  ansible.builtin.set_fact:
-    preflight_proxy_summary:
-      http_proxy: "{{ (ansible_env.http_proxy | default(ansible_env.HTTP_PROXY | default(''))) | length > 0 }}"
-      https_proxy: "{{ (ansible_env.https_proxy | default(ansible_env.HTTPS_PROXY | default(''))) | length > 0 }}"
-      no_proxy: "{{ (ansible_env.no_proxy | default(ansible_env.NO_PROXY | default(''))) | length > 0 }}"
+- name: Validate proxy runtime views
+  ansible.builtin.include_tasks: proxy.yml
 
 - name: Resolve optional DNS target
   ansible.builtin.command:
@@ -153,7 +149,7 @@
       architecture: "{{ ansible_facts.architecture }}"
       memory_mb: "{{ ansible_facts.memtotal_mb }}"
       root_free_mb: "{{ (preflight_root_mount.size_available | int / 1024 / 1024) | round(0) | int }}"
-      proxy_variables_present: "{{ preflight_proxy_summary }}"
+      proxy_validation: "{{ preflight_proxy_summary }}"
       dns_check_enabled: "{{ dns_check_host | length > 0 }}"
       connectivity_check_enabled: "{{ connectivity_check_url | length > 0 }}"
       repository_inspection_rc: "{{ preflight_repo_check_rc | default('not-run') }}"

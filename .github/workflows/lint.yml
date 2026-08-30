@@ -37,4 +37,10 @@ jobs:
         run: ansible-playbook -i inventory/example.ini --syntax-check playbooks/site.yml
 
       - name: Check diagnostic shell syntax
-        run: bash -n scripts/diagnose.sh
+        run: bash -n scripts/diagnose.sh tests/proxy-validation.sh
+
+      - name: Run deterministic proxy helper tests
+        run: bash tests/proxy-validation.sh
+
+      - name: Run task-scoped proxy runtime test
+        run: ansible-playbook -i localhost, tests/proxy-runtime.yml

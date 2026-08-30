@@ -1,0 +1,132 @@
+---
+- name: Verify expected, inherited, and explicitly injected proxy views stay separate
+  hosts: localhost
+  connection: local
+  gather_facts: true
+
+  vars:
+    test_expected_proxy: http://policy.example.test:8080
+    test_injected_proxy: http://injected.example.test:8080
+    proxy_expected_http_proxy: "{{ test_expected_proxy }}"
+    proxy_expected_https_proxy: ""
+    proxy_required_no_proxy_entries:
+      - localhost
+      - .example.test
+    proxy_injected_runtime_validation_enabled: true
+    proxy_injected_environment:
+      http_proxy: "{{ test_injected_proxy }}"
+      no_proxy: .EXAMPLE.TEST, localhost
+
+  tasks:
+    - name: Capture proxy environment before explicit injection
+      ansible.builtin.command:
+        argv:
+          - "{{ ansible_playbook_python }}"
+          - -c
+          - >-
+            import json, os;
+            names = ('http_proxy', 'https_proxy', 'no_proxy', 'HTTP_PROXY', 'HTTPS_PROXY', 'NO_PROXY');
+            print(json.dumps({name: os.environ.get(name, '') for name in names}))
+      register: proxy_environment_before
+      changed_when: false
+      no_log: true
+
+    - name: Capture task-scoped explicitly injected proxy environment
+      ansible.builtin.command:
+        argv:
+          - "{{ ansible_playbook_python }}"
+          - -c
+          - >-
+            import json, os;
+            names = ('http_proxy', 'https_proxy', 'no_proxy', 'HTTP_PROXY', 'HTTPS_PROXY', 'NO_PROXY');
+            print(json.dumps({name: os.environ.get(name, '') for name in names}))
+      environment:
+        http_proxy: "{{ test_injected_proxy }}"
+        no_proxy: localhost, .example.test
+      register: proxy_environment_injected
+      changed_when: false
+      no_log: true
+
+    - name: Capture proxy environment after explicit injection
+      ansible.builtin.command:
+        argv:
+          - "{{ ansible_playbook_python }}"
+          - -c
+          - >-
+            import json, os;
+            names = ('http_proxy', 'https_proxy', 'no_proxy', 'HTTP_PROXY', 'HTTPS_PROXY', 'NO_PROXY');
+            print(json.dumps({name: os.environ.get(name, '') for name in names}))
+      register: proxy_environment_after
+      changed_when: false
+      no_log: true
+
+    - name: Verify explicit injection is task-scoped and independent of policy
+      ansible.builtin.assert:
+        that:
+          - (proxy_environment_injected.stdout | from_json).http_proxy == test_injected_proxy
+          - (proxy_environment_injected.stdout | from_json).http_proxy != test_expected_proxy
+          - proxy_environment_before.stdout == proxy_environment_after.stdout
+
+    - name: Exercise preflight proxy validation tasks
+      ansible.builtin.include_tasks: ../roles/preflight/tasks/proxy.yml
+
+    - name: Verify preflight keeps proxy views distinct
+      ansible.builtin.assert:
+        that:
+          - preflight_proxy_summary.expected_policy.http_proxy_configured
+          - preflight_proxy_summary.expected_policy.required_no_proxy_entry_count | int == 2
+          - preflight_proxy_summary.explicitly_injected_runtime.enabled
+          - not preflight_proxy_summary.explicitly_injected_runtime.expected_http_proxy_matches
+          - preflight_proxy_summary.explicitly_injected_runtime.required_no_proxy_covered
+
+- name: Verify expected policy does not populate an absent inherited environment
+  hosts: localhost
+  connection: local
+  gather_facts: false
+
+  vars:
+    ansible_env: {}
+    proxy_expected_http_proxy: http://policy.example.test:8080
+    proxy_expected_https_proxy: http://policy.example.test:8080
+    proxy_required_no_proxy_entries:
+      - localhost
+    proxy_injected_runtime_validation_enabled: false
+    proxy_injected_environment: {}
+
+  tasks:
+    - name: Exercise preflight with expected policy and absent inherited runtime
+      ansible.builtin.include_tasks: ../roles/preflight/tasks/proxy.yml
+
+    - name: Verify expected policy remains comparison-only
+      ansible.builtin.assert:
+        that:
+          - preflight_proxy_summary.expected_policy.http_proxy_configured
+          - not preflight_proxy_summary.naturally_inherited_runtime.http_proxy_present
+          - not preflight_proxy_summary.naturally_inherited_runtime.expected_http_proxy_matches
+          - not preflight_proxy_summary.explicitly_injected_runtime.enabled
+
+- name: Verify inherited runtime can exist without expected policy
+  hosts: localhost
+  connection: local
+  gather_facts: false
+
+  vars:
+    ansible_env:
+      http_proxy: http://inherited.example.test:8080
+    proxy_expected_http_proxy: ""
+    proxy_expected_https_proxy: ""
+    proxy_required_no_proxy_entries: []
+    proxy_injected_runtime_validation_enabled: false
+    proxy_injected_environment: {}
+
+  tasks:
+    - name: Exercise preflight with inherited runtime and empty policy
+      ansible.builtin.include_tasks: ../roles/preflight/tasks/proxy.yml
+
+    - name: Verify inherited runtime remains independent
+      ansible.builtin.assert:
+        that:
+          - not preflight_proxy_summary.expected_policy.http_proxy_configured
+          - preflight_proxy_summary.naturally_inherited_runtime.http_proxy_present
+          - preflight_proxy_summary.naturally_inherited_runtime.expected_http_proxy_matches
+          - not preflight_proxy_summary.explicitly_injected_runtime.enabled

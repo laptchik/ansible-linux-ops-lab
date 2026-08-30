@@ -2,12 +2,27 @@
 # Copy to local-vars.yml for environment-specific overrides.
 # local-vars.yml is gitignored.
 #
-# Example public Internet checks:
-# dns_check_host: example.com
-# connectivity_check_url: https://example.com/
+# Documentation-only checks:
+# dns_check_host: example.test
+# connectivity_check_url: https://example.test/
 #
 # For an internal lab, use only values you are comfortable keeping locally.
 # Never commit credentials or tokens.
 
-dns_check_host: example.com
-connectivity_check_url: https://example.com/
+dns_check_host: example.test
+connectivity_check_url: https://example.test/
+
+# Expected policy is comparison input only; it is not injected into remote tasks.
+proxy_expected_http_proxy: http://proxy.example.test:8080
+proxy_expected_https_proxy: http://proxy.example.test:8080
+proxy_required_no_proxy_entries:
+  - localhost
+  - 127.0.0.1
+  - .example.test
+
+# Enable only when you intentionally want to compare a task-scoped injected view.
+proxy_injected_runtime_validation_enabled: false
+proxy_injected_environment:
+  http_proxy: http://proxy.example.test:8080
+  https_proxy: http://proxy.example.test:8080
+  no_proxy: localhost,127.0.0.1,.example.test
